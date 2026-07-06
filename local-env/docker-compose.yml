@@ -1,0 +1,60 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: nornir-postgres
+    environment:
+      POSTGRES_USER: nornir
+      POSTGRES_PASSWORD: nornir
+      POSTGRES_DB: nornir
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./init-db:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nornir"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  api:
+    image: node:20-alpine
+    container_name: nornir-api
+    user: "${UID:-1000}:${GID:-1000}"
+    working_dir: /app
+    command: sh -c "pnpm install && pnpm db:generate && pnpm dev"
+    volumes:
+      - ../apps/api:/app
+      - ../packages/shared:/packages/shared
+      - api_node_modules:/app/node_modules
+    ports:
+      - "3001:3001"
+    environment:
+      DATABASE_URL: "postgresql://nornir:nornir@postgres:5432/nornir?schema=public"
+      JWT_SECRET: "dev-secret-change-in-production"
+      JWT_EXPIRES_IN: "7d"
+      NODE_ENV: "development"
+      API_PORT: "3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    image: node:20-alpine
+    container_name: nornir-web
+    user: "${UID:-1000}:${GID:-1000}"
+    working_dir: /app
+    command: sh -c "pnpm install && pnpm dev"
+    volumes:
+      - ../apps/web:/app
+      - ../packages/shared:/packages/shared
+      - web_node_modules:/app/node_modules
+    ports:
+      - "5173:5173"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+  api_node_modules:
+  web_node_modules:

@@ -1,0 +1,167 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TemporalDimension {
+  URD       // Past
+  VERDANDI  // Present
+  SKULD     // Future
+}
+
+enum EventPriority {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+}
+
+enum EventSource {
+  GMAIL
+  GOOGLE_CALENDAR
+  SLACK
+  MANUAL
+}
+
+enum IntegrationStatus {
+  CONNECTED
+  DISCONNECTED
+  ERROR
+}
+
+enum AlertType {
+  REMINDER
+  CONFLICT
+  PATTERN_INSIGHT
+  EMAIL_SUMMARY
+}
+
+enum AlertDeliveryStatus {
+  PENDING
+  DELIVERED
+  READ
+  FAILED
+}
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  passwordHash  String
+  name          String
+  timezone      String   @default("UTC")
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  integrations  Integration[]
+  events        Event[]
+  alerts        Alert[]
+  dashboards    Dashboard[]
+  preferences   UserPreference[]
+}
+
+model UserPreference {
+  id              String   @id @default(cuid())
+  userId          String
+  alertType       AlertType
+  enabled         Boolean  @default(true)
+  deliveryChannel String   @default("in_app") // in_app, push, email
+  quietHoursStart String?  // HH:mm format
+  quietHoursEnd   String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, alertType])
+}
+
+model Integration {
+  id              String            @id @default(cuid())
+  userId          String
+  provider        String            // gmail, google_calendar, slack
+  nangoConnectionId String?         @unique
+  status          IntegrationStatus @default(DISCONNECTED)
+  metadata        Json?
+  lastSyncAt      DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events Event[]
+
+  @@unique([userId, provider])
+}
+
+model Event {
+  id                String            @id @default(cuid())
+  userId            String
+  integrationId     String?
+  externalId        String?           // ID from source system
+  title             String
+  description       String?
+  startTime         DateTime
+  endTime           DateTime?
+  source            EventSource
+  temporalDimension TemporalDimension
+  priority          EventPriority     @default(MEDIUM)
+  metadata          Json?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  integration Integration? @relation(fields: [integrationId], references: [id], onDelete: SetNull)
+  alerts      Alert[]
+  dashboards  DashboardEvent[]
+
+  @@index([userId, temporalDimension])
+  @@index([userId, startTime])
+  @@index([userId, source])
+}
+
+model Alert {
+  id              String              @id @default(cuid())
+  userId          String
+  eventId         String?
+  type            AlertType
+  title           String
+  message         String
+  priority        EventPriority       @default(MEDIUM)
+  deliveryStatus  AlertDeliveryStatus @default(PENDING)
+  readAt          DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  event   Event?  @relation(fields: [eventId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model Dashboard {
+  id          String   @id @default(cuid())
+  userId      String
+  name        String
+  description String?
+  isDefault   Boolean  @default(false)
+  filters     Json?    // { sources: [], dimensions: [], priorities: [] }
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user   User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  events DashboardEvent[]
+
+  @@index([userId])
+}
+
+model DashboardEvent {
+  dashboardId String
+  eventId     String
+
+  dashboard Dashboard @relation(fields: [dashboardId], references: [id], onDelete: Cascade)
+  event     Event     @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([dashboardId, eventId])
+}
